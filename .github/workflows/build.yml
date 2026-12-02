@@ -1,1 +1,341 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Generate project
+        run: |
+          set -e
+          mkdir -p CasinoPrank/app CasinoPrank/app/src/main CasinoPrank/app/src/main/java/com/example/prank CasinoPrank/app/src/main/res/drawable CasinoPrank/app/src/main/res/layout CasinoPrank/app/src/main/res/mipmap-anydpi-v26 CasinoPrank/app/src/main/res/raw CasinoPrank/app/src/main/res/values
+          cd CasinoPrank
+          cat > app/build.gradle.kts <<'EOF_0'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
 
+          android {
+              namespace = "com.example.prank"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.example.prank"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildTypes {
+                  release { isMinifyEnabled = false }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+          }
+          EOF_0
+          cat > app/src/main/AndroidManifest.xml <<'EOF_1'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.VIBRATE" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="Казино"
+                  android:theme="@style/Theme.Prank">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF_1
+          cat > app/src/main/java/com/example/prank/MainActivity.kt <<'EOF_2'
+          package com.example.prank
+
+          import android.animation.ObjectAnimator
+          import android.annotation.SuppressLint
+          import android.media.MediaPlayer
+          import android.os.Bundle
+          import android.os.VibrationEffect
+          import android.os.Vibrator
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.TextView
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.view.WindowCompat
+          import androidx.core.view.WindowInsetsCompat
+          import androidx.core.view.WindowInsetsControllerCompat
+
+          class MainActivity : AppCompatActivity() {
+
+              private var player: MediaPlayer? = null
+              private var swipes = 0
+
+              private val replies = listOf(
+                  "ЕЩЁ РАЗОК! ШЛЯПА НЕ ЗАСЧИТАНА 🎩",
+                  "ШЛЯПА СЛИШКОМ МЕДЛЕННАЯ 🐌",
+                  "ПРИЗ ПОЧТИ ВАШ... ПРОВЕДИТЕ ЕЩЁ 💰",
+                  "ТЕЛЕФОН ТРЕБУЕТ БОЛЬШЕ ШЛЯПЫ 🎰"
+              )
+
+              @SuppressLint("ClickableViewAccessibility")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+                  WindowCompat.setDecorFitsSystemWindows(window, false)
+                  WindowInsetsControllerCompat(window, window.decorView).apply {
+                      hide(WindowInsetsCompat.Type.systemBars())
+                      systemBarsBehavior =
+                          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                  }
+
+                  val title = findViewById<TextView>(R.id.title)
+                  val subtitle = findViewById<TextView>(R.id.subtitle)
+                  val slots = findViewById<TextView>(R.id.slots)
+
+                  ObjectAnimator.ofFloat(title, "alpha", 1f, 0.25f).apply {
+                      duration = 450
+                      repeatCount = ObjectAnimator.INFINITE
+                      repeatMode = ObjectAnimator.REVERSE
+                      start()
+                  }
+                  ObjectAnimator.ofFloat(slots, "rotation", -8f, 8f).apply {
+                      duration = 300
+                      repeatCount = ObjectAnimator.INFINITE
+                      repeatMode = ObjectAnimator.REVERSE
+                      start()
+                  }
+
+                  // «Шляпа» = любое движение пальцем по экрану
+                  var lastBuzz = 0L
+                  findViewById<View>(R.id.root).setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_MOVE) {
+                          val now = System.currentTimeMillis()
+                          if (now - lastBuzz > 150) {
+                              lastBuzz = now
+                              buzz()
+                          }
+                      }
+                      if (e.action == MotionEvent.ACTION_UP) {
+                          subtitle.text = replies[swipes % replies.size]
+                          swipes++
+                      }
+                      true
+                  }
+              }
+
+              private fun buzz() {
+                  val v = getSystemService(Vibrator::class.java) ?: return
+                  v.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+              }
+
+              override fun onStart() {
+                  super.onStart()
+                  player = MediaPlayer.create(this, R.raw.melody)?.apply {
+                      isLooping = true
+                      start()
+                  }
+              }
+
+              override fun onStop() {
+                  super.onStop()
+                  player?.release()
+                  player = null
+              }
+          }
+          EOF_2
+          cat > app/src/main/res/drawable/bg_casino.xml <<'EOF_3'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient
+                  android:type="radial"
+                  android:gradientRadius="900dp"
+                  android:startColor="@color/purple_light"
+                  android:endColor="@color/purple_dark" />
+          </shape>
+          EOF_3
+          cat > app/src/main/res/drawable/ic_launcher_bg.xml <<'EOF_4'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="@color/purple_dark" />
+          </shape>
+          EOF_4
+          cat > app/src/main/res/drawable/ic_launcher_fg.xml <<'EOF_5'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFD700"
+                  android:pathData="M54,54m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+              <path android:fillColor="#B8860B"
+                  android:pathData="M54,54m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
+              <path android:fillColor="#FFD700"
+                  android:pathData="M50,42h8v24h-8z" />
+          </vector>
+          EOF_5
+          cat > app/src/main/res/layout/activity_main.xml <<'EOF_6'
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent">
+
+              <!-- Хочешь свою картинку? Положи res/drawable/prize.png и раскомментируй:
+              <ImageView
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:scaleType="centerCrop"
+                  android:src="@drawable/prize" />
+              -->
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:gravity="center"
+                  android:orientation="vertical"
+                  android:padding="24dp">
+
+                  <TextView
+                      android:id="@+id/slots"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="🎰 7️⃣ 7️⃣ 7️⃣"
+                      android:textSize="48sp" />
+
+                  <TextView
+                      android:id="@+id/title"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="24dp"
+                      android:gravity="center"
+                      android:text="ВЫ ВЫИГРАЛИ\nВ КАЗИНО!"
+                      android:textColor="@color/gold"
+                      android:textSize="40sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/subtitle"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="32dp"
+                      android:gravity="center"
+                      android:text="ПРОВЕДИТЕ ШЛЯПОЙ ПО ТЕЛЕФОНУ, ЧТОБЫ ЗАБРАТЬ ПРИЗ 🎩"
+                      android:textColor="#FFFFFF"
+                      android:textSize="24sp"
+                      android:textStyle="bold" />
+              </LinearLayout>
+          </FrameLayout>
+          EOF_6
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF_7'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_fg" />
+          </adaptive-icon>
+          EOF_7
+          cat > app/src/main/res/values/colors.xml <<'EOF_8'
+          <resources>
+              <color name="gold">#FFD700</color>
+              <color name="purple_dark">#1A0033</color>
+              <color name="purple_light">#6A0DAD</color>
+          </resources>
+          EOF_8
+          cat > app/src/main/res/values/themes.xml <<'EOF_9'
+          <resources>
+              <style name="Theme.Prank" parent="Theme.AppCompat.NoActionBar">
+                  <item name="android:windowBackground">@drawable/bg_casino</item>
+              </style>
+          </resources>
+          EOF_9
+          cat > build.gradle.kts <<'EOF_10'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF_10
+          cat > gradle.properties <<'EOF_11'
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF_11
+          cat > settings.gradle.kts <<'EOF_12'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "CasinoPrank"
+          include(":app")
+          EOF_12
+          cd ..
+          cat > gen.py <<'EOF_PY'
+          import wave, struct, math
+          sr=22050
+          def note(f,d,vol=0.4):
+              n=int(sr*d); out=[]
+              for i in range(n):
+                  t=i/sr
+                  env=min(1,t*80)*max(0,1-t/d)**0.6
+                  s=(math.sin(2*math.pi*f*t)+0.4*math.sin(2*math.pi*2*f*t)+0.2*math.sin(2*math.pi*3*f*t))/1.6
+                  out.append(s*env*vol)
+              return out
+          def hz(m): return 440*2**((m-69)/12)
+          mel=[(76,.15),(79,.15),(83,.15),(84,.3),(0,.1),(83,.15),(84,.15),(88,.45),(0,.15),
+               (84,.15),(81,.15),(79,.15),(76,.3),(0,.1),(79,.15),(81,.15),(83,.45),(0,.15),
+               (88,.15),(86,.15),(84,.15),(83,.15),(81,.15),(79,.15),(76,.15),(79,.15),(84,.6),(0,.3)]
+          buf=[]
+          for m,d in mel:
+              buf+= [0]*int(sr*d) if m==0 else note(hz(m),d)
+          bass=[]
+          for k in range(len(buf)//int(sr*.3)):
+              bass+=note(hz(40 if k%2==0 else 47),.3,.25)
+          for i in range(min(len(buf),len(bass))): buf[i]+=bass[i]
+          mx=max(abs(x) for x in buf)
+          with wave.open('CasinoPrank/app/src/main/res/raw/melody.wav','w') as w:
+              w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+              w.writeframes(b''.join(struct.pack('<h',int(x/mx*30000)) for x in buf))
+          EOF_PY
+          python3 gen.py
+      - name: Build
+        working-directory: CasinoPrank
+        run: gradle assembleDebug --no-daemon
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ github.run_number }}" CasinoPrank/app/build/outputs/apk/debug/app-debug.apk --repo "${{ github.repository }}" --title "Casino Prank" --notes "APK"
